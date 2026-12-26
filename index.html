@@ -132,7 +132,7 @@
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                         <h2 class="text-xl sm:text-2xl font-bold text-slate-900">Data Mata Kuliah</h2>
-                        <p class="text-sm text-slate-500 mt-0.5">Kelola daftar mata kuliah, kelas, SKS, dan periode akademik.</p>
+                        <p class="text-sm text-slate-500 mt-0.5">Kelola mata kuliah dan kelas yang dikelompokkan berdasarkan tahun akademik & semester.</p>
                     </div>
                     <button id="btnTambahMK" class="inline-flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-700 text-white px-4 py-2.5 rounded-xl text-sm font-medium shadow-sm transition-colors">
                         <i data-lucide="plus" class="w-4 h-4"></i>
@@ -140,17 +140,30 @@
                     </button>
                 </div>
 
-                <!-- Pencarian -->
-                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                    <div class="relative">
+                <!-- Pencarian & Filter Periode -->
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div class="relative md:col-span-6">
                         <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                        <input type="text" id="searchMK" placeholder="Cari berdasarkan kode, nama mata kuliah, kelas, atau tahun akademik..."
+                        <input type="text" id="searchMK" placeholder="Cari berdasarkan kode, nama mata kuliah, atau kelas..."
                             class="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all">
+                    </div>
+                    <div class="md:col-span-3">
+                        <select id="filterMKTahun" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <option value="ALL">Semua Tahun Akademik</option>
+                        </select>
+                    </div>
+                    <div class="md:col-span-3">
+                        <select id="filterMKSemester" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <option value="ALL">Semua Semester</option>
+                            <option value="Ganjil">Ganjil</option>
+                            <option value="Genap">Genap</option>
+                            <option value="Pendek">Pendek</option>
+                        </select>
                     </div>
                 </div>
 
-                <!-- Daftar Mata Kuliah -->
-                <div id="listMataKuliah" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                <!-- Daftar Mata Kuliah (Dikelompokkan per Tahun Akademik & Semester) -->
+                <div id="listMataKuliah" class="space-y-6">
                     <!-- Dirender via JS -->
                 </div>
             </section>
@@ -904,49 +917,93 @@
         // ============================================================
         function renderMataKuliah() {
             const q = document.getElementById('searchMK').value.toLowerCase().trim();
+            const selTahun = document.getElementById('filterMKTahun');
+            const selSem = document.getElementById('filterMKSemester');
             const list = document.getElementById('listMataKuliah');
-            const filtered = appData.courses.filter(c =>
-                c.kode.toLowerCase().includes(q) ||
-                c.nama.toLowerCase().includes(q) ||
-                c.kelas.toLowerCase().includes(q) ||
-                c.tahun.toLowerCase().includes(q) ||
-                c.semester.toLowerCase().includes(q)
-            );
+
+            // Isi opsi Tahun Akademik secara dinamis
+            const prevTahun = selTahun.value || 'ALL';
+            const years = [...new Set(appData.courses.map(c => c.tahun))].sort().reverse();
+            selTahun.innerHTML = `<option value="ALL">Semua Tahun Akademik</option>` +
+                years.map(y => `<option value="${y}">${y}</option>`).join('');
+            selTahun.value = years.includes(prevTahun) ? prevTahun : 'ALL';
+
+            const filterTahunVal = selTahun.value;
+            const filterSemVal = selSem.value || 'ALL';
+
+            const filtered = appData.courses.filter(c => {
+                const matchSearch =
+                    c.kode.toLowerCase().includes(q) ||
+                    c.nama.toLowerCase().includes(q) ||
+                    c.kelas.toLowerCase().includes(q) ||
+                    c.tahun.toLowerCase().includes(q) ||
+                    c.semester.toLowerCase().includes(q);
+                const matchTahun = filterTahunVal === 'ALL' || c.tahun === filterTahunVal;
+                const matchSem = filterSemVal === 'ALL' || c.semester === filterSemVal;
+                return matchSearch && matchTahun && matchSem;
+            });
 
             if (!filtered.length) {
-                list.innerHTML = `<div class="col-span-full bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500">
+                list.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-500">
                     Tidak ada mata kuliah yang ditemukan.
                 </div>`;
                 return;
             }
 
-            list.innerHTML = filtered.map(c => `
-                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-                    <div>
-                        <div class="flex items-start justify-between gap-2 mb-3">
-                            <span class="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-xs font-bold">${c.kode}</span>
-                            <span class="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">${c.sks} SKS • Kelas ${c.kelas}</span>
+            // Kelompokkan berdasarkan Tahun Akademik dan Semester
+            const semOrder = { 'Ganjil': 1, 'Genap': 2, 'Pendek': 3 };
+            const groupsMap = new Map();
+            filtered.forEach(c => {
+                const key = `${c.tahun}|||${c.semester}`;
+                if (!groupsMap.has(key)) groupsMap.set(key, { tahun: c.tahun, semester: c.semester, items: [] });
+                groupsMap.get(key).items.push(c);
+            });
+
+            const sortedGroups = [...groupsMap.values()].sort((a, b) => {
+                if (a.tahun !== b.tahun) return b.tahun.localeCompare(a.tahun);
+                return (semOrder[a.semester] || 99) - (semOrder[b.semester] || 99);
+            });
+
+            list.innerHTML = sortedGroups.map(group => `
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-xs font-semibold">${group.tahun}</span>
+                            <h3 class="text-sm font-bold text-slate-800">Semester ${group.semester}</h3>
                         </div>
-                        <h3 class="font-bold text-slate-900 text-base leading-snug mb-1">${c.nama}</h3>
-                        <p class="text-xs text-slate-500 mb-4">${c.semester} • ${c.tahun}</p>
-                        <div class="flex items-center justify-between text-xs text-slate-600 bg-slate-50 rounded-xl p-3 mb-4">
-                            <span><strong class="text-slate-900">${c.students.length}</strong> Mahasiswa</span>
-                            <span>Bobot: ${c.bobot.tugas}/${c.bobot.uts}/${c.bobot.uas}%</span>
-                        </div>
+                        <span class="text-xs text-slate-500">${group.items.length} mata kuliah</span>
                     </div>
-                    <div class="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
-                        <button onclick="bukaInputNilai('${c.id}')" class="flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-brand-50 hover:bg-brand-100 text-brand-700 py-2 rounded-lg transition-colors">
-                            <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Input Nilai
-                        </button>
-                        <button onclick="tambahKelasDariMK('${c.id}')" class="inline-flex items-center justify-center gap-1 text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-2 rounded-lg transition-colors" title="Tambah Kelas Baru">
-                            <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i> Kelas
-                        </button>
-                        <button onclick="editMK('${c.id}')" class="p-2 text-slate-500 hover:text-brand-600 hover:bg-slate-100 rounded-lg" title="Ubah">
-                            <i data-lucide="pencil" class="w-4 h-4"></i>
-                        </button>
-                        <button onclick="hapusMK('${c.id}')" class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg" title="Hapus">
-                            <i data-lucide="trash-2" class="w-4 h-4"></i>
-                        </button>
+                    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        ${group.items.map(c => `
+                            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
+                                <div>
+                                    <div class="flex items-start justify-between gap-2 mb-3">
+                                        <span class="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-xs font-bold">${c.kode}</span>
+                                        <span class="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">${c.sks} SKS • Kelas ${c.kelas}</span>
+                                    </div>
+                                    <h3 class="font-bold text-slate-900 text-base leading-snug mb-1">${c.nama}</h3>
+                                    <p class="text-xs text-slate-500 mb-4">${c.semester} • ${c.tahun}</p>
+                                    <div class="flex items-center justify-between text-xs text-slate-600 bg-slate-50 rounded-xl p-3 mb-4">
+                                        <span><strong class="text-slate-900">${c.students.length}</strong> Mahasiswa</span>
+                                        <span>Bobot: ${c.bobot.tugas}/${c.bobot.uts}/${c.bobot.uas}%</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
+                                    <button onclick="bukaInputNilai('${c.id}')" class="flex-1 inline-flex items-center justify-center gap-1.5 text-xs font-medium bg-brand-50 hover:bg-brand-100 text-brand-700 py-2 rounded-lg transition-colors">
+                                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i> Input Nilai
+                                    </button>
+                                    <button onclick="tambahKelasDariMK('${c.id}')" class="inline-flex items-center justify-center gap-1 text-xs font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-2.5 py-2 rounded-lg transition-colors" title="Tambah Kelas Baru">
+                                        <i data-lucide="copy-plus" class="w-3.5 h-3.5"></i> Kelas
+                                    </button>
+                                    <button onclick="editMK('${c.id}')" class="p-2 text-slate-500 hover:text-brand-600 hover:bg-slate-100 rounded-lg" title="Ubah">
+                                        <i data-lucide="pencil" class="w-4 h-4"></i>
+                                    </button>
+                                    <button onclick="hapusMK('${c.id}')" class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg" title="Hapus">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        `).join('')}
                     </div>
                 </div>
             `).join('');
@@ -954,6 +1011,8 @@
         }
 
         document.getElementById('searchMK').addEventListener('input', renderMataKuliah);
+        document.getElementById('filterMKTahun').addEventListener('change', renderMataKuliah);
+        document.getElementById('filterMKSemester').addEventListener('change', renderMataKuliah);
 
         document.getElementById('btnTambahMK').addEventListener('click', () => {
             document.getElementById('modalMKTitle').textContent = 'Tambah Mata Kuliah';
@@ -962,6 +1021,26 @@
             document.getElementById('mkTahun').value = '2026/2027';
             openModal('modalMK');
         });
+
+        window.bukaInputNilai = function(id) {
+            activeCourseId = id;
+            switchTab('inputnilai');
+        };
+
+        window.tambahKelasDariMK = function(id) {
+            const c = getCourseById(id);
+            if (!c) return;
+            document.getElementById('modalMKTitle').textContent = `Tambah Kelas Baru - ${c.kode}`;
+            document.getElementById('mkId').value = '';
+            document.getElementById('mkKode').value = c.kode;
+            document.getElementById('mkNama').value = c.nama;
+            document.getElementById('mkSKS').value = c.sks;
+            document.getElementById('mkKelas').value = '';
+            document.getElementById('mkSemester').value = c.semester;
+            document.getElementById('mkTahun').value = c.tahun;
+            openModal('modalMK');
+            setTimeout(() => document.getElementById('mkKelas').focus(), 100);
+        };
 
         window.editMK = function(id) {
             const c = getCourseById(id);
@@ -975,26 +1054,6 @@
             document.getElementById('mkSemester').value = c.semester;
             document.getElementById('mkTahun').value = c.tahun;
             openModal('modalMK');
-        };
-
-        window.tambahKelasDariMK = function(id) {
-            const c = getCourseById(id);
-            if (!c) return;
-            document.getElementById('modalMKTitle').textContent = `Tambah Kelas Baru (${c.kode})`;
-            document.getElementById('mkId').value = '';
-            document.getElementById('mkKode').value = c.kode;
-            document.getElementById('mkNama').value = c.nama;
-            document.getElementById('mkSKS').value = c.sks;
-            document.getElementById('mkKelas').value = '';
-            document.getElementById('mkSemester').value = c.semester;
-            document.getElementById('mkTahun').value = c.tahun;
-            openModal('modalMK');
-            setTimeout(() => document.getElementById('mkKelas').focus(), 100);
-        };
-
-        window.bukaInputNilai = function(id) {
-            activeCourseId = id;
-            switchTab('inputnilai');
         };
 
         window.hapusMK = function(id) {
